@@ -24,12 +24,15 @@ LEVELS = [
 ]
 
 SHOP_ITEMS = {
-    1: {"name": "🔔 Сигна от Kme_Dota", "price": 50, "description": "Сигна от Kme_Dota", "exchangeable": True},
-    2: {"name": "👥 Сигна от Лсной братвы", "price": 100, "description": "Сигна от Лсной братвы", "exchangeable": True},
-    3: {"name": "👑 Модер в чате", "price": 150, "description": "Стать модератором в чате", "exchangeable": True},
-    4: {"name": "🎮 Модер на твиче", "price": 200, "description": "Стать модератором на твиче", "exchangeable": True},
-    5: {"name": "🎵 Трек про тебя", "price": 300, "description": "Заказать трек про себя", "exchangeable": True},
-    6: {"name": "⚔️ Dota+", "price": 400, "description": "Получить Dota+ на месяц", "exchangeable": True}
+    1: {"name": "🏅 Закрепить твое сообщение в чате", "price": 25, "description": "Закреп сообщения в чате", "exchangeable": True},
+    2: {"name": "🔔 Сигна от Kme_Dota", "price": 50, "description": "Сигна от Kme_Dota", "exchangeable": True},
+    3: {"name": "👥 Сигна от Лсной братвы", "price": 75, "description": "Сигна от Лсной братвы", "exchangeable": True},
+    4: {"name": "📹 Видео привет от Kme_Dota", "price": 100, "description": "Кружок с приветом", "exchangeable": True},
+    5: {"name": "🎁 Лутбокс", "price": 170, "description": "Получить рандом вещь из списка", "exchangeable": True},
+    6: {"name": "👑 Префикс в чате", "price": 180, "description": "Получить префикс в чате", "exchangeable": True},
+    7: {"name": "🎮 Видео поздравление", "price": 200, "description": "Личное поздравление от самого Kme", "exchangeable": True},
+    8: {"name": "🎵 Трек про тебя", "price": 300, "description": "Заказать трек про себя", "exchangeable": True},
+    9: {"name": "⚔️ Dota+", "price": 1100, "description": "Получить Dota+ на месяц", "exchangeable": True}
 }
 
 class Database:
@@ -67,12 +70,6 @@ class Database:
                     user_data['last_active'] = datetime.now().isoformat()
                 if 'admin_gifted' not in user_data:
                     user_data['admin_gifted'] = 0
-                
-                # Исправляем кодировку в названиях предметов если нужно
-                if 'inventory' in user_data:
-                    for item in user_data['inventory']:
-                        if 'name' in item and 'ðŸ””' in item['name']:
-                            item['name'] = '🔔 Сигна от Kme_Dota'
             
             print(f"✅ Успешно загружено {len(data)} пользователей")
             return data
@@ -306,7 +303,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/shop - Магазин (только в ЛС)\n"
         "/inventory - Инвентарь\n"
         "/party [MMR] - Найти тиму\n"
-        "/top - Топ игроков\n"
         "/profile - Профиль\n"
         "/users - Поиск игроков\n"
         "/help - Помощь"
@@ -329,7 +325,8 @@ async def farm(update: Update, context: ContextTypes.DEFAULT_TYPE):
             pass
         return
     
-    coins = random.randint(1, 2)
+    # Шансы: 1 (45%), 2 (45%), 3 (10%)
+    coins = random.choices([1, 2, 3], weights=[45, 45, 10])[0]
     new_balance = db.add_coins(user.id, coins)
     
     farm_messages = [
@@ -438,6 +435,53 @@ async def shop(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def buy_item(update: Update, context: ContextTypes.DEFAULT_TYPE, item_id: int):
     user = update.effective_user
     db.update_user(user.id)
+    
+    # Обработка лутбокса (ID 5)
+    if item_id == 5:  # Лутбокс
+        user_data = db.get_user(user.id)
+        
+        if user_data['coins'] < SHOP_ITEMS[5]['price']:
+            try:
+                await update.message.reply_text(f"❌ Недостаточно коинов! Нужно {SHOP_ITEMS[5]['price']}, есть {user_data['coins']}")
+            except:
+                pass
+            return
+        
+        # Убираем цену лутбокса
+        user_data['coins'] -= SHOP_ITEMS[5]['price']
+        
+        # Выбираем случайный предмет из всего списка, кроме Dota+ (ID 9)
+        available_items = [item_id for item_id in SHOP_ITEMS.keys() if item_id != 9]
+        random_item_id = random.choice(available_items)
+        random_item = SHOP_ITEMS[random_item_id]
+        
+        # Добавляем выпавший предмет в инвентарь
+        user_data['inventory'].append({
+            'id': random_item_id,
+            'name': random_item['name'],
+            'price': random_item['price'],
+            'bought_at': datetime.now().isoformat(),
+            'exchanged': False
+        })
+        db.save_data()
+        
+        message = (
+            f"🎁 <b>ЛУТБОКС ОТКРЫТ!</b>\n\n"
+            f"✨ <b>Вам выпало:</b>\n"
+            f"<b>{random_item['name']}</b>\n"
+            f"💰 <b>Стоимость:</b> {random_item['price']} коинов\n\n"
+            f"💳 <b>Новый баланс:</b> {user_data['coins']} коинов\n"
+            f"📦 Предмет в инвентаре\n"
+            f"🔧 /inventory для обмена"
+        )
+        
+        try:
+            await update.message.reply_text(message, parse_mode='HTML')
+        except:
+            pass
+        return
+    
+    # Обычная покупка
     success, result = db.buy_item(user.id, item_id)
     user_data = db.get_user(user.id)
     
@@ -502,47 +546,6 @@ async def inventory(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reply_markup=InlineKeyboardMarkup(keyboard),
             parse_mode='HTML'
         )
-    except:
-        pass
-
-async def top(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not db.data:
-        try:
-            await update.message.reply_text("📭 Нет игроков")
-        except:
-            pass
-        return
-    
-    top_users = sorted(db.data.items(), key=lambda x: x[1]['total_farmed'], reverse=True)[:10]
-    
-    message = f"👑 <b>ТОП-10 ИГРОКОВ</b>\n\n"
-    
-    medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
-    
-    for i, (user_id, user_data) in enumerate(top_users):
-        if i < len(medals):
-            medal = medals[i]
-        else:
-            medal = f"{i+1}."
-        
-        if user_data.get('username'):
-            name = f"@{user_data['username']}"
-        elif user_data.get('display_name'):
-            name = user_data['display_name'][:15]
-            if len(user_data['display_name']) > 15:
-                name += "..."
-        else:
-            name = f"ID:{user_id[:6]}"
-        
-        level = db.get_user_level(user_data['total_farmed'])
-        
-        message += (
-            f"{medal} <b>{name}</b>\n"
-            f"💰 {user_data['total_farmed']} коинов | {level['name']}\n"
-        )
-    
-    try:
-        await update.message.reply_text(message, parse_mode='HTML')
     except:
         pass
 
@@ -1324,7 +1327,7 @@ def main():
     print("🤖 KMEbot запускается...")
     print(f"👥 Игроков в базе: {len(db.data)}")
     print(f"🎮 Уровней: {len(LEVELS)}")
-    print(f"💰 Фарм: 1-2 коинов, {FARM_COOLDOWN}ч КД")
+    print(f"💰 Фарм: 1-3 коинов (шанс 45%/45%/10%), {FARM_COOLDOWN}ч КД")
     print(f"👑 Админ ID: {ADMIN_ID}")
     print("=" * 50)
     
@@ -1337,7 +1340,6 @@ def main():
         ("level", level),
         ("shop", shop),
         ("inventory", inventory),
-        ("top", top),
         ("party", party),
         ("write", write),
         ("profile", profile),
